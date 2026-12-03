@@ -1,0 +1,16 @@
+name = "countdown demo"
+[limits]
+max_iterations = 5
+[[steps]]
+id = "improve"
+type = "command"
+command = ["python3", "-c", "from pathlib import Path; import json; p=Path('remaining.txt'); n=max(0,int(p.read_text())-1) if p.exists() else 2; p.write_text(str(n)); print(json.dumps({'remaining':n}))"]
+[finish]
+type = "condition"
+field = "improve.data.remaining"
+operator = "eq"
+value = 0
+[progress]
+field = "improve.data.remaining"
+direction = "minimize"
+max_stalled_iterations = 2
