@@ -15,6 +15,7 @@ def main(argv=None):
     for name in ('status','report','resume','stop'):
         q=sub.add_parser(name); q.add_argument('run_id',nargs='?')
         if name=='resume':
+            q.add_argument('--extend-limit',action='append',default=[],metavar='KEY=VALUE',help='explicitly increase an existing resource limit')
             q.add_argument('--approve',action='store_true'); q.add_argument('--retry-uncertain',action='store_true'); q.add_argument('--trust-workflow',action='store_true')
     a=p.parse_args(argv); project=Path(a.project).resolve(); root=project/'.looptill'/'runs'
     try:
@@ -37,7 +38,12 @@ def main(argv=None):
                 s=read(folder); print(json.dumps({k:v for k,v in s.items() if k not in ('config','results')},indent=2)); return 0
             if a.action=='status': show(read(folder)); return 0
             if not a.trust_workflow: raise ConfigError('resume requires --trust-workflow')
-            s=run(folder,approve=a.approve,retry_uncertain=a.retry_uncertain)
+            extensions={}
+            for item in a.extend_limit:
+                key,sep,value=item.partition('=')
+                if not sep or key in extensions: raise ConfigError('expected unique KEY=VALUE extensions')
+                extensions[key]=float(value) if key=='max_estimated_cost_usd' else int(value)
+            s=run(folder,approve=a.approve,retry_uncertain=a.retry_uncertain,extensions=extensions)
         return 0 if s['status']=='completed' else 2
     except (OSError,ValueError,TypeError,KeyError) as e:
         print(f'LoopTill: {e}',file=sys.stderr); return 1

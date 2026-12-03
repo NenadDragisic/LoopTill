@@ -44,7 +44,7 @@ def load(path, provider=None):
     keys(c, ['name','limits','steps','agents','finish','progress','execution'], 'workflow')
     require(isinstance(c.get('name'),str) and c['name'].strip(), 'name required')
     limits = c.setdefault('limits', {})
-    keys(limits, [*DEFAULTS,'max_total_tokens','max_estimated_cost_usd'], 'limits')
+    keys(limits, [*DEFAULTS,'max_total_tokens','max_estimated_cost_usd','max_uncached_input_tokens','max_output_tokens','max_cache_read_tokens','max_cache_write_tokens','max_model_turns','max_tool_calls'], 'limits')
     for k,v in DEFAULTS.items(): limits.setdefault(k,v)
     for k,v in limits.items():
         require(positive(v) and (k=='max_estimated_cost_usd' or type(v) is int), f'invalid limit {k}')
@@ -71,7 +71,7 @@ def load(path, provider=None):
         if a['provider']=='omp':
             require('max_turns' not in a,f'agent {name}: OMP does not support max_turns; use timeout_seconds and invocation limits')
             require(not a.get('allowed_tools'),f'agent {name}: OMP uses tools, not Claude allowed_tools')
-            a.setdefault('tools',['read','grep','find'])
+            a.setdefault('tools',['read','grep'])
             require(all(isinstance(t,str) and t in ('read','grep','find','ls','edit','write','bash') for t in a['tools']),f'agent {name}: use explicit supported OMP built-in tool names')
         a.setdefault('max_turns',12); a.setdefault('tools',['Read','Grep','Glob']); a.setdefault('allowed_tools',[])
         a.setdefault('context',[]); a.setdefault('outcomes',['success','failure'])
