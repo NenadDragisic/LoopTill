@@ -10,7 +10,7 @@ def main(argv=None):
     p=argparse.ArgumentParser(prog='looptill'); p.add_argument('--project',default='.')
     sub=p.add_subparsers(dest='action',required=True)
     for name in ('validate','run'):
-        q=sub.add_parser(name); q.add_argument('workflow');
+        q=sub.add_parser(name); q.add_argument('workflow'); q.add_argument('--provider',choices=['claude','omp'],help='override workflow default; explicit agent providers win')
         if name=='run': q.add_argument('--trust-workflow',action='store_true',help='confirm local commands and prompts are trusted')
     for name in ('status','report','resume','stop'):
         q=sub.add_parser(name); q.add_argument('run_id',nargs='?')
@@ -20,7 +20,7 @@ def main(argv=None):
     try:
         if os.name!='posix': raise ConfigError('v0.1 requires POSIX (Linux/macOS/WSL)')
         if a.action in ('validate','run'):
-            c=load(a.workflow)
+            c=load(a.workflow,provider=a.provider)
             if a.action=='validate': print(json.dumps({'valid':True,'name':c['name'],'steps':[x['id'] for x in c['steps']],'limits':c['limits']},indent=2)); return 0
             if not a.trust_workflow: raise ConfigError('inspect workflow and scripts, then pass --trust-workflow')
             folder=new(c,project,root); print(f'Run ID: {folder.name}',flush=True); s=run(folder)
