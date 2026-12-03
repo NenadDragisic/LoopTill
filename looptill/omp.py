@@ -17,9 +17,12 @@ def parse_events(path,a,result):
     usage=[m.get('usage') for m in messages]
     keys=('input','output','cacheRead','cacheWrite')
     if all(isinstance(u,dict) and all(type(u.get(k)) is int and u[k]>=0 for k in keys) for u in usage):
-        result['tokens']=sum(sum(u[k] for k in keys) for u in usage)
+        result['usage']={k:sum(u[k] for u in usage) for k in keys}
+        result['tokens']=sum(result['usage'].values())
     if all(isinstance(u,dict) and isinstance(u.get('cost'),dict) and type(u['cost'].get('total')) in (int,float) and math.isfinite(u['cost']['total']) and u['cost']['total']>=0 for u in usage):
         result['cost_usd']=sum(u['cost']['total'] for u in usage)
+    result['model_turns']=len(messages)
+    result['tool_calls']=sum(b.get('type')=='toolCall' for m in messages for b in m.get('content',[]))
     if result['outcome']!='success': return result
     final=messages[-1]
     if final.get('stopReason')!='stop': raise ValueError('OMP did not finish normally')
