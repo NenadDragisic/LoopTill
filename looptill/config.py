@@ -38,24 +38,41 @@ def compare(a, op, b=None):
         raise ConfigError('ordered comparisons require numbers')
     return {'lt': lambda: a<b, 'lte':lambda:a<=b, 'gt':lambda:a>b, 'gte':lambda:a>=b}[op]()
 
-def load(path):
+def load(path, provider=None):
     path = Path(path).resolve()
     with path.open('rb') as f: c = tomllib.load(f)
-    keys(c, ['name','limits','steps','agents','finish','progress'], 'workflow')
+    keys(c, ['name','limits','steps','agents','finish','progress','execution'], 'workflow')
     require(isinstance(c.get('name'),str) and c['name'].strip(), 'name required')
     limits = c.setdefault('limits', {})
     keys(limits, [*DEFAULTS,'max_total_tokens','max_estimated_cost_usd'], 'limits')
     for k,v in DEFAULTS.items(): limits.setdefault(k,v)
     for k,v in limits.items():
         require(positive(v) and (k=='max_estimated_cost_usd' or type(v) is int), f'invalid limit {k}')
+    execution = c.setdefault('execution', {})
+    keys(execution, ['provider','executable'], 'execution')
+    if provider is not None and provider != execution.get('provider','claude'):
+        execution.pop('executable',None)
+        execution['provider']=provider
+    execution.setdefault('provider','claude')
+    require(execution['provider'] in ('claude','omp'),'unsupported execution provider')
+    if 'executable' in execution: require(isinstance(execution['executable'],str) and execution['executable'],'invalid executable')
     agents = c.setdefault('agents', {})
     require(isinstance(agents,dict), 'agents must be a table')
     for name,a in agents.items():
-        keys(a,['prompt','prompt_file','model','effort','tools','allowed_tools','max_turns','timeout_seconds','max_estimated_cost_usd','context','outcomes','data_fields'], f'agent {name}')
+        keys(a,['prompt','prompt_file','model','effort','tools','allowed_tools','max_turns','timeout_seconds','max_estimated_cost_usd','context','outcomes','data_fields','provider','executable'], f'agent {name}')
         require(('prompt' in a) != ('prompt_file' in a), f'agent {name}: exactly one prompt or prompt_file')
         if 'prompt_file' in a:
             p=(path.parent/a.pop('prompt_file')).resolve(); a['prompt']=p.read_text(encoding='utf-8')
         require(isinstance(a['prompt'],str) and a['prompt'].strip(),f'agent {name}: empty prompt')
+        a.setdefault('provider',execution['provider'])
+        require(a['provider'] in ('claude','omp'),f'agent {name}: unsupported provider')
+        a.setdefault('executable',execution.get('executable',a['provider']) if a['provider']==execution['provider'] else a['provider'])
+        require(isinstance(a['executable'],str) and a['executable'],f'agent {name}: invalid executable')
+        if a['provider']=='omp':
+            require('max_turns' not in a,f'agent {name}: OMP does not support max_turns; use timeout_seconds and invocation limits')
+            require(not a.get('allowed_tools'),f'agent {name}: OMP uses tools, not Claude allowed_tools')
+            a.setdefault('tools',['read','grep','find'])
+            require(all(isinstance(t,str) and t in ('read','grep','find','ls','edit','write','bash') for t in a['tools']),f'agent {name}: use explicit supported OMP built-in tool names')
         a.setdefault('max_turns',12); a.setdefault('tools',['Read','Grep','Glob']); a.setdefault('allowed_tools',[])
         a.setdefault('context',[]); a.setdefault('outcomes',['success','failure'])
         fields=a.setdefault('data_fields',{})

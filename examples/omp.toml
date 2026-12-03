@@ -1,0 +1,21 @@
+name = "OMP smoke test"
+[execution]
+provider = "omp"
+[limits]
+max_iterations = 1
+max_agent_invocations = 1
+max_duration_seconds = 120
+[[steps]]
+id = "probe"
+type = "agent"
+agent = "probe"
+[agents.probe]
+model = "@default"
+prompt = "Return outcome success, summary OMP works, and empty data. Do not use tools."
+tools = []
+timeout_seconds = 90
+[finish]
+type = "condition"
+field = "probe.outcome"
+operator = "eq"
+value = "success"

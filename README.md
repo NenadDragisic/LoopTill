@@ -6,7 +6,7 @@ A lightweight local Claude Code plugin and CLI for configurable improvement loop
 
 ## Quick start
 
-Requires Python 3.11+ on Linux/macOS/WSL. Agent steps require an installed, authenticated Claude Code CLI; command-only workflows do not. From a disposable directory:
+Requires Python 3.11+ on Linux/macOS/WSL. Agent steps require an installed, authenticated Claude Code or Oh My Pi CLI; command-only workflows do not. From a disposable directory:
 
 ```sh
 python3 /path/to/looptill/run.py validate /path/to/looptill/examples/countdown.toml
@@ -14,6 +14,25 @@ python3 /path/to/looptill/run.py run /path/to/looptill/examples/countdown.toml -
 ```
 
 The demo writes `remaining.txt` in the current directory, then decreases its value until zero. Start Claude Code with `claude --plugin-dir /path/to/looptill` to access `/looptill:create`, `/looptill:run`, `/looptill:validate`, `/looptill:status`, `/looptill:report`, `/looptill:resume`, `/looptill:stop`. Use the direct CLI for long runs and monitoring without AI overhead. `--project PATH` before the subcommand selects the working directory. Workflow paths are relative to the invoking shell; `prompt_file` is relative to the TOML file. Step `cwd` is relative to the project (or absolute).
+
+## OMP execution (no Claude installation required)
+
+Set the default executor in your workflow:
+
+```toml
+[execution]
+provider = "omp"
+
+[agents.reviewer]
+prompt = "Review the changes and return the required verdict."
+model = "@slow"
+tools = ["read", "grep", "find"]
+timeout_seconds = 600
+```
+
+Use your existing OMP authentication. LoopTill never requests credentials or changes provider configuration. The CLI also accepts `run workflow.toml --provider omp --trust-workflow` or `validate workflow.toml --provider omp`. Explicit per-agent provider settings win; provider-specific model/tool settings must match the chosen backend. Optional `executable` selects the binary at either level. Resume uses the original persisted configuration.
+
+OMP uses fresh headless JSON event streams, a restricted built-in tool list, and validated final JSON text. It does not support Claude's `max_turns` or `allowed_tools`: remove these fields for OMP and use `timeout_seconds`, workflow invocation limits and `tools` instead. No native turn cap is claimed. OMP's `--max-cost` is an estimated cost gate, not a subscription allowance. Usage is collected from completed assistant messages; nested agent usage may not be visible. Missing telemetry is not treated as zero. OMP tool restrictions are not an OS sandbox. The adapter requires live qualification on your installed OMP version.
 
 ## Configuration
 
