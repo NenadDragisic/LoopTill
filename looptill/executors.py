@@ -90,7 +90,11 @@ def run_step(step,config,state,folder,timeout,stop):
     try:
         envelope=read_json(folder/'stdout.log')
         usage=envelope.get('usage',{}); counts=[usage.get(k,0) for k in ('input_tokens','output_tokens','cache_creation_input_tokens','cache_read_input_tokens')]
-        if usage and all(type(x) is int and x>=0 for x in counts): r['tokens']=sum(counts)
+        if usage and all(type(x) is int and x>=0 for x in counts):
+            r['tokens']=sum(counts)
+            if all(k in usage for k in ('input_tokens','output_tokens','cache_creation_input_tokens','cache_read_input_tokens')):
+                r['usage']=dict(zip(('input','output','cacheWrite','cacheRead'),counts))
+        if type(envelope.get('num_turns')) is int and envelope['num_turns']>=0: r['model_turns']=envelope['num_turns']
         cost=envelope.get('total_cost_usd')
         if type(cost) in (int,float) and cost>=0: r['cost_usd']=cost
         r['session_id']=envelope.get('session_id')
