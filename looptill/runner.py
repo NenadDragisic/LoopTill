@@ -30,7 +30,7 @@ def new(config,project,root):
 
 def show(s):
     print(f"{s['name']} | {s['status']} | iteration {s['iteration']} | step {s['step']} | {s['steps']} steps | {s['tokens']:,} reported tokens | ${s['cost_usd']:.4f} estimated | unknown usage/cost: {s['unknown_usage']}/{s['unknown_cost']}",flush=True)
-    if s.get('usage'): print('Usage: '+json.dumps(s['usage'])+f" | turns: {s.get('model_turns',0)} | tools: {s.get('tool_calls',0)}",flush=True)
+    if s.get('usage'): print('Usage: '+json.dumps(s['usage'])+f" | unknown category invocations: {s.get('unknown_categories',0)} | turns: {s.get('model_turns','unknown')} | tools: {s.get('tool_calls','unknown')}",flush=True)
     if s.get('metrics'): print('Progress: '+ ' → '.join(str(x['value']) for x in s['metrics'][-12:]),flush=True)
     if s.get('reason'): print('Reason: '+s['reason'],flush=True)
 
@@ -43,12 +43,6 @@ def run(folder,*,approve=False,retry_uncertain=False,executor=run_step,extension
         if digest(c)!=s['config_digest']: raise ConfigError('resolved configuration changed')
         if s['status'] in ('completed','failed'): return s
         recover_usage(folder,s)
-        if extensions:
-            if s['status'] not in ('suspended','stopped'): raise ConfigError('budget extension requires a suspended or stopped run')
-            extend_limits(s,extensions)
-            s['config_digest']=digest(c)
-            save(folder,s)
-            event(folder,'budget_extended',limits=extensions)
         pending=s.get('pending_result')
         if pending is None and s.get('reason')=='agent budget reached or telemetry missing; inspect completed result' and not s['inflight']:
             last=s['history'][-1] if s['history'] else {}
@@ -57,12 +51,19 @@ def run(folder,*,approve=False,retry_uncertain=False,executor=run_step,extension
             pending={'step':s['step'],'sequence':s['steps']}
             s['pending_result']=pending
             save(folder,s)
+        if extensions:
+            if s['status'] not in ('suspended','stopped'): raise ConfigError('budget extension requires a suspended or stopped run')
+            extend_limits(s,extensions)
+            s['config_digest']=digest(c)
+            save(folder,s)
+            event(folder,'budget_extended',limits=extensions)
         if s.get('reason') in ('progress stalled','progress metric missing','progress metric not finite numeric'):
             return s
         if s['inflight']:
             if not retry_uncertain:
                 s.update(status='suspended',reason='uncertain prior operation; inspect logs and external effects before --retry-uncertain'); save(folder,s); return s
-            if s['inflight']['kind']=='agent': s['unknown_usage']+=1; s['unknown_cost']+=1
+            if s['inflight']['kind']=='agent':
+                s['unknown_usage']+=1; s['unknown_cost']+=1; record_usage(s,{})
             s['elapsed']+=max(0,time.time()-s['inflight']['started'])
             s['inflight']=None
         if approve and s.get('reason')!='approval required': raise ConfigError('no pending approval')
