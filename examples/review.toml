@@ -1,0 +1,25 @@
+name = "improve and independently evaluate"
+[limits]
+max_iterations = 5
+max_agent_invocations = 10
+max_estimated_cost_usd = 5.0
+[[steps]]
+id = "improve"
+type = "agent"
+agent = "editor"
+[finish]
+type = "agent"
+agent = "evaluator"
+expect = "accepted"
+[agents.editor]
+prompt = "Improve README.md against the user's project goals. Make one focused improvement. Do not modify LoopTill configuration. Return success with a concise summary."
+tools = ["Read", "Edit", "Grep", "Glob"]
+allowed_tools = ["Edit"]
+max_turns = 12
+model = "sonnet"
+[agents.evaluator]
+prompt = "Independently evaluate README.md for clarity, accuracy and usable installation instructions. Inspect only necessary files. Accept once the criteria are met; otherwise return rejected and concrete findings. Do not edit files."
+outcomes = ["accepted", "rejected"]
+context = ["improve.summary"]
+max_turns = 6
+model = "sonnet"

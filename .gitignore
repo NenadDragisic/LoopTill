@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+.looptill/runs/
+remaining.txt

@@ -1,0 +1,45 @@
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from .config import load, ConfigError
+from .runner import new,run,read,show
+
+def main(argv=None):
+    p=argparse.ArgumentParser(prog='looptill'); p.add_argument('--project',default='.')
+    sub=p.add_subparsers(dest='action',required=True)
+    for name in ('validate','run'):
+        q=sub.add_parser(name); q.add_argument('workflow');
+        if name=='run': q.add_argument('--trust-workflow',action='store_true',help='confirm local commands and prompts are trusted')
+    for name in ('status','report','resume','stop'):
+        q=sub.add_parser(name); q.add_argument('run_id',nargs='?')
+        if name=='resume':
+            q.add_argument('--approve',action='store_true'); q.add_argument('--retry-uncertain',action='store_true'); q.add_argument('--trust-workflow',action='store_true')
+    a=p.parse_args(argv); project=Path(a.project).resolve(); root=project/'.looptill'/'runs'
+    try:
+        if os.name!='posix': raise ConfigError('v0.1 requires POSIX (Linux/macOS/WSL)')
+        if a.action in ('validate','run'):
+            c=load(a.workflow)
+            if a.action=='validate': print(json.dumps({'valid':True,'name':c['name'],'steps':[x['id'] for x in c['steps']],'limits':c['limits']},indent=2)); return 0
+            if not a.trust_workflow: raise ConfigError('inspect workflow and scripts, then pass --trust-workflow')
+            folder=new(c,project,root); print(f'Run ID: {folder.name}',flush=True); s=run(folder)
+        else:
+            if a.run_id and (Path(a.run_id).name!=a.run_id or a.run_id in ('.','..')): raise ConfigError('invalid run ID')
+            if a.run_id: folder=root/a.run_id
+            else:
+                candidates=sorted(x for x in root.iterdir() if (x/'state.json').is_file()) if root.exists() else []
+                if not candidates: raise ConfigError('no runs found')
+                folder=candidates[-1]
+            if a.action=='stop':
+                read(folder); (folder/'stop').touch(); print('Stop requested:',folder.name); return 0
+            if a.action=='report':
+                s=read(folder); print(json.dumps({k:v for k,v in s.items() if k not in ('config','results')},indent=2)); return 0
+            if a.action=='status': show(read(folder)); return 0
+            if not a.trust_workflow: raise ConfigError('resume requires --trust-workflow')
+            s=run(folder,approve=a.approve,retry_uncertain=a.retry_uncertain)
+        return 0 if s['status']=='completed' else 2
+    except (OSError,ValueError,TypeError,KeyError) as e:
+        print(f'LoopTill: {e}',file=sys.stderr); return 1
+    except KeyboardInterrupt:
+        print('Interrupted. Inspect the last operation before resuming.',file=sys.stderr); return 130
