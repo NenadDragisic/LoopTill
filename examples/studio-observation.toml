@@ -1,0 +1,63 @@
+name = "Studio observation demo"
+
+[limits]
+max_iterations = 1
+max_steps = 8
+max_duration_seconds = 30
+max_step_seconds = 12
+
+[[steps]]
+id = "inspect_samples"
+type = "command"
+command = ["python3", "-u", "-c", '''
+import json
+import sys
+import time
+
+samples = ("alpha", "beta", "gamma")
+for sample in samples:
+    print(f"Inspecting sample {sample}", file=sys.stderr)
+    time.sleep(2)
+print(json.dumps({"sample_count": len(samples), "all_valid": all(samples)}))
+''']
+
+[[steps]]
+id = "check_samples"
+type = "condition"
+field = "inspect_samples.data.all_valid"
+operator = "eq"
+value = true
+on = { true = "approve_preview", false = "report_invalid_samples" }
+
+[[steps]]
+id = "approve_preview"
+type = "approval"
+
+[[steps]]
+id = "render_preview"
+type = "command"
+command = ["python3", "-u", "-c", '''
+import sys
+import time
+
+print("Approval received. Rendering preview in memory.")
+for section in ("title", "sample summary", "footer"):
+    time.sleep(2)
+    print(f"Rendered {section}")
+print("Preview is ready for inspection.", file=sys.stderr)
+time.sleep(2)
+print("Preview complete.")
+''']
+on = { success = "finish" }
+
+[[steps]]
+id = "report_invalid_samples"
+type = "command"
+command = ["python3", "-c", "import sys; print('Preview blocked because a sample was empty.', file=sys.stderr)"]
+on = { success = "failed" }
+
+[finish]
+type = "condition"
+field = "render_preview.outcome"
+operator = "eq"
+value = "success"

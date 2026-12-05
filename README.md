@@ -77,6 +77,18 @@ python3 "$LT" resume RUN_ID --trust-workflow --extend-limit max_total_tokens=100
 
 The extension option is repeatable and supports existing resource limits only (not iteration/time/step limits). It cannot add or remove a limit. Unknown telemetry remains a blocker when its corresponding budget is configured. The runner should reuse a saved completed result before dispatching another agent; a killed or failed operation is not equivalent to a completed result.
 
+### Open Studio Monitor
+
+Run `python3 -m looptill studio` from the project directory and open the printed
+loopback URL. Use `python3 -m looptill --project PATH studio` to monitor another
+project. Pass `--port 0` to let the OS choose a free port.
+
+Studio reads saved runs, including the workflow snapshot, timeline, available
+step usage, and bounded stdout/stderr chunks. Drag the graph to pan, scroll to
+zoom around the pointer, or use Fit to restore the overview. Run and resume
+workflows through the CLI. Studio polls the saved files, so closing the browser
+does not interrupt a workflow. Older runs may be missing graph or attempt details.
+
 ### Monitor logs and inspect results
 
 Select an exact run directory:
