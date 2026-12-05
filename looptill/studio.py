@@ -100,8 +100,9 @@ class RunStore:
         active = ({'step': inflight.get('step'), 'sequence': inflight.get('sequence'),
                    'outcome': 'In progress'}
                   if isinstance(inflight, dict) and summary['status'] == 'running' else None)
-        return {**summary, 'history': history, 'inflight': active,
-                'graph': workflow_graph(state.get('config'))}
+        graph = workflow_graph(state.get('config'))
+        return {**summary, 'history': history, 'inflight': active, 'graph': graph,
+                'terminalEdge': recorded_terminal(state, history, graph)}
 
     def events(self, run, offset):
         try:
@@ -151,6 +152,26 @@ class RunStore:
             chunk = stream.read(CHUNK)
             return {'text': chunk.decode('utf-8', 'replace'), 'start': start,
                     'offset': stream.tell(), 'size': size}
+
+
+def recorded_terminal(state, history, graph):
+    if not history or not graph or state.get('pending_result'):
+        return None
+    last = history[-1]
+    step, outcome = last['step'], last['outcome']
+    if (not isinstance(step, str) or not isinstance(outcome, str)
+            or type(last['sequence']) is not int or type(last['iteration']) is not int
+            or last['iteration'] != state.get('iteration') or step != state.get('step')):
+        return None
+    status, reason = state.get('status'), state.get('reason')
+    if status == 'completed' and step == 'finish' and reason == 'finish condition satisfied':
+        return {'from': step, 'outcome': outcome, 'to': 'end'}
+    if reason == f'configured transition after {step}: {outcome}':
+        target = {'suspended': 'suspend', 'failed': 'failed'}.get(status)
+        edge = {'from': step, 'outcome': outcome, 'to': target}
+        if target and edge in graph['edges']:
+            return edge
+    return None
 
 
 def workflow_graph(config):

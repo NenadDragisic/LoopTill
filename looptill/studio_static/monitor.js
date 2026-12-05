@@ -99,8 +99,8 @@ function fitBoard() {
     const graph = el('graph');
     if (!run?.graph || !board.clientWidth || !board.clientHeight) return;
     fitted = true;
-    const padding = Math.min(40, board.clientWidth * .06);
-    const height = Math.max(1, board.clientHeight - 65);
+    const padding = Math.min(18, board.clientWidth * .025);
+    const height = Math.max(1, board.clientHeight - 52);
     camera.scale = Math.min(1.25, (board.clientWidth - 2 * padding) / graph.offsetWidth, height / graph.offsetHeight);
     camera.x = (board.clientWidth - graph.offsetWidth * camera.scale) / 2;
     camera.y = (height - graph.offsetHeight * camera.scale) / 2;
@@ -124,109 +124,285 @@ function svg(name, attributes = {}) {
     return element;
 }
 
+function edgeKey(edge) {
+    return JSON.stringify([edge.from, edge.outcome, edge.to]);
+}
+
+function graphLayout(nodes, edges, terminalEdges) {
+    const ids = new Set(nodes.map(node => node.id));
+    const forward = new Map();
+    for (const edge of edges) {
+        if (!ids.has(edge.to) || edge.outcome === 'next iteration') continue;
+        if (!forward.has(edge.from)) forward.set(edge.from, []);
+        forward.get(edge.from).push(edge.to);
+    }
+    // Follow the first configured branch before placing the alternatives.
+    const order = [];
+    const placed = new Set();
+    const visit = id => {
+        while (id && !placed.has(id)) {
+            placed.add(id);
+            order.push(id);
+            id = forward.get(id)?.find(to => !placed.has(to));
+        }
+    };
+    visit(nodes[0].id);
+    for (const id of order) {
+        for (const target of forward.get(id) ?? []) visit(target);
+    }
+    for (const node of nodes) visit(node.id);
+    const columns = Math.min(order.length, Math.max(3, Math.ceil(Math.sqrt(order.length + 1))));
+    const rows = Math.ceil(order.length / columns);
+    const cardWidth = Math.max(168, ...nodes.map(node => 24 + node.id.length * 9));
+    const cardHeight = 55;
+    const gap = Math.max(106, ...edges.map(edge => 28 + edge.outcome.length * 7.5));
+    const left = 56;
+    const positions = new Map(order.map((id, index) => {
+        const row = Math.floor(index / columns);
+        const column = row % 2 ? columns - 1 - index % columns : index % columns;
+        return [id, {row, column, x: left + column * (cardWidth + gap), y: 0}];
+    }));
+    const terminalsBySource = new Map();
+    for (const edge of terminalEdges) {
+        if (!terminalsBySource.has(edge.from)) terminalsBySource.set(edge.from, []);
+        terminalsBySource.get(edge.from).push(edge);
+    }
+    const cardsRight = left + columns * cardWidth + (columns - 1) * gap;
+    const routes = [];
+    const lanes = Array(rows).fill(0);
+    let outside = 0;
+    const declared = new Map(nodes.map((node, index) => [node.id, index]));
+    for (const edge of edges) {
+        const from = positions.get(edge.from);
+        const to = positions.get(edge.to);
+        if (!from || !to) continue;
+        const loop = edge.outcome === 'next iteration' || declared.get(edge.to) <= declared.get(edge.from);
+        const direct = !loop && from.row === to.row && Math.abs(from.column - to.column) === 1;
+        const row = Math.min(from.row, to.row);
+        const vertical = from.column === to.column && !loop;
+        const outer = loop && edge.outcome !== 'next iteration';
+        routes.push({edge, from, to, loop, direct, vertical, row,
+            lane: direct || vertical ? 0 : outer ? outside++ : lanes[row]++, outer});
+    }
+    const rowY = [];
+    let y = 70;
+    for (let row = 0; row < rows; row++) {
+        rowY.push(y);
+        const chips = Math.max(0, ...order.filter(id => positions.get(id).row === row)
+            .map(id => terminalsBySource.get(id)?.length ?? 0));
+        const endpointSpace = positions.get('finish')?.row === row ? 59 : 0;
+        y += cardHeight + Math.max(endpointSpace, 33 + chips * 25) + lanes[row] * 24;
+    }
+    for (const position of positions.values()) position.y = rowY[position.row];
+    return {positions, routes, rowY, cardWidth, cardHeight, gap, left, cardsRight,
+        footerY: y + 13, width: cardsRight + Math.max(55, outside * 18 + 82)};
+}
+
 function renderGraph(records) {
     const graph = el('graph');
-    const graphData = run?.graph;
-    const key = graphData && JSON.stringify([runId, graphData.nodes, graphData.edges]);
+    const data = run?.graph;
+    const key = data && JSON.stringify([runId, data.nodes, data.edges]);
     const changed = key !== graphKey;
     graphKey = key;
     const focused = graph.contains(document.activeElement) ? document.activeElement.dataset.step : undefined;
     graph.replaceChildren();
-    graph.className = graphData ? 'graph' : 'fallback';
-    el('legend').hidden = !graphData;
-    el('step-list').hidden = !graphData;
-    if (!graphData) {
+    graph.className = data ? 'graph' : 'fallback';
+    el('legend').hidden = !data;
+    el('step-list').hidden = !data;
+    if (!data) {
         graph.removeAttribute('style');
         graph.textContent = run ? 'Workflow snapshot unavailable' : 'Select a saved run';
         return;
     }
-    const {nodes, edges} = graphData;
-    const destinations = [...new Set(edges.map(edge => edge.to))].filter(id => !nodes.some(node => node.id === id));
-    const columns = [...nodes, ...destinations.map(id => ({id, type: 'terminal'}))];
-    const positions = new Map(columns.map((node, index) => [node.id, 20 + index * 220]));
+    const {nodes, edges} = data;
+    const ids = new Set(nodes.map(node => node.id));
+    const terminalEdges = edges.filter(edge => !ids.has(edge.to));
+    const terminal = iteration === run.iteration ? run.terminalEdge : null;
+    const current = iteration === run.iteration;
     const recorded = new Set();
     for (let index = 1; index < records.length; index++) {
         const before = records[index - 1];
         const after = records[index];
-        if (after.sequence === before.sequence + 1) {
-            recorded.add(JSON.stringify([before.step, before.outcome, after.step]));
+        if (Number.isInteger(before.sequence) && after.sequence === before.sequence + 1) {
+            recorded.add(edgeKey({from: before.step, outcome: before.outcome, to: after.step}));
         }
     }
     const last = records.at(-1);
-    const next = run.history.find(item => item.iteration === iteration + 1 && item.sequence === last?.sequence + 1);
-    if (last?.step === 'finish' && next) recorded.add(JSON.stringify(['finish', 'next iteration', next.step]));
-    const width = 40 + (columns.length - 1) * 220 + 150;
-    let lowerLane = 0;
-    let upperLane = 0;
-    const pendingEdges = edges.filter(edge => positions.has(edge.from) && positions.has(edge.to));
-    const adjacentLanes = new Map();
-    const paths = pendingEdges.map(edge => {
-        const from = positions.get(edge.from);
-        const to = positions.get(edge.to);
-        if (to === from + 220) {
-            const lane = adjacentLanes.get(from) ?? 0;
-            adjacentLanes.set(from, lane + 1);
-            return {edge, from, to, lane, kind: 'straight'};
-        }
-        return {edge, from, to, lane: to <= from ? lowerLane++ : upperLane++,
-                kind: to <= from ? 'loop' : 'skip'};
-    });
-    const top = 27 + upperLane * 33;
-    const height = top + 123 + lowerLane * 33;
+    const next = Number.isInteger(last?.sequence) && run.history.find(item =>
+        item.iteration === iteration + 1 && item.sequence === last.sequence + 1);
+    if (last?.step === 'finish' && next) {
+        recorded.add(edgeKey({from: 'finish', outcome: 'next iteration', to: next.step}));
+    }
+    if (terminal) recorded.add(edgeKey(terminal));
+
+    const layout = graphLayout(nodes, edges, terminalEdges);
+    const {positions, routes, rowY, cardWidth, cardHeight, gap, cardsRight, footerY, width} = layout;
+    const height = terminalEdges.length ? footerY + 50 + Math.ceil(terminalEdges.length / 3) * 31 : footerY;
     graph.style.width = width + 'px';
     graph.style.height = height + 'px';
     const layer = svg('svg', {class: 'edges', width, height, 'aria-hidden': 'true'});
     const defs = svg('defs');
-    for (const [id, color] of [['arrow', 'var(--muted)'], ['arrow-recorded', 'var(--mint)']]) {
-        const marker = svg('marker', {id, viewBox: '0 0 10 10', refX: 10, refY: 5,
-            markerWidth: 8, markerHeight: 8, orient: 'auto-start-reverse'});
+    for (const [name, color] of [['configured', 'var(--edge)'], ['recorded', 'var(--mint)'], ['stop', 'var(--amber)']]) {
+        const marker = svg('marker', {id: 'arrow-' + name, viewBox: '0 0 10 10', refX: 10, refY: 5,
+            markerUnits: 'userSpaceOnUse', markerWidth: 8, markerHeight: 8, orient: 'auto'});
         marker.append(svg('polygon', {points: '0,0 10,5 0,10', fill: color}));
         defs.append(marker);
     }
-    layer.append(defs);
-    for (const {edge, from, to, lane, kind} of paths) {
-        const seen = recorded.has(JSON.stringify([edge.from, edge.outcome, edge.to]));
-        const group = svg('g', {class: [kind, seen ? 'recorded' : ''].join(' ')});
-        let path, labelX, labelY;
-        if (kind === 'straight') {
-            const y = top + 38 + (lane ? Math.min(29, lane * 14) : 0);
-            path = `M ${from + 150} ${y} H ${to}`;
-            labelX = from + 185;
-            labelY = y - 5;
-        } else {
-            const below = kind === 'loop';
-            const fromX = from + (from === to ? 109 : 75);
-            const toX = to + (from === to ? 40 : 75);
-            const base = top + (below ? 76 : 0);
-            const y = below ? base + 22 + lane * 33 : base - 22 - lane * 33;
-            path = `M ${fromX} ${base} V ${y} H ${toX} V ${base}`;
-            labelX = (fromX + toX) / 2;
-            labelY = y + (below ? 17 : -5);
-        }
-        group.append(svg('path', {d: path, 'marker-end': seen ? 'url(#arrow-recorded)' : 'url(#arrow)'}));
-        const label = svg('text', {x: labelX, y: labelY, 'text-anchor': 'middle'});
-        label.textContent = edge.outcome === 'next iteration' && graphData.maxIterations
-            ? 'next iteration · max ' + graphData.maxIterations : edge.outcome;
-        group.append(label);
-        layer.append(group);
-    }
+    const lines = svg('g');
+    const labels = svg('g');
+    layer.append(defs, lines, labels);
     graph.append(layer);
+
+    function draw(path, {seen = false, stop = false, loop = false, label, x, y, rotation, anchor = 'middle'} = {}) {
+        const style = stop ? 'stop' : seen ? 'recorded' : 'configured';
+        const group = svg('g', {class: style + (loop ? ' loop' : '')});
+        group.append(svg('path', {class: 'edge-gap', d: path}), svg('path', {
+            class: 'edge-line', d: path, 'marker-end': 'url(#arrow-' + style + ')'
+        }));
+        if (label) {
+            const text = svg('text', {x, y, 'text-anchor': anchor});
+            if (rotation) text.setAttribute('transform', `rotate(${rotation} ${x} ${y})`);
+            text.textContent = label;
+            labels.append(text);
+        }
+        lines.append(group);
+    }
+
+    // Side ports are allocated independently for each edge at both ends.
+    const ports = new Map();
+    function port(id, side) {
+        const key = id + ':' + side;
+        if (!ports.has(key)) ports.set(key, []);
+        const lane = {value: 0};
+        ports.get(key).push(lane);
+        return lane;
+    }
+    for (const route of routes) {
+        const {from, to, vertical, outer, edge} = route;
+        const rightward = to.column > from.column;
+        route.outSide = outer || vertical || edge.outcome === 'next iteration'
+            ? (edge.outcome === 'next iteration' || vertical && from.column === 0 ? -1 : 1)
+            : rightward ? 1 : -1;
+        route.inSide = outer || vertical || edge.outcome === 'next iteration' ? route.outSide : -route.outSide;
+        route.out = port(edge.from, route.outSide);
+        route.in = port(edge.to, route.inSide);
+    }
+    for (const lanes of ports.values()) {
+        lanes.forEach((lane, index) => { lane.value = cardHeight * (index + 1) / (lanes.length + 1); });
+    }
+    routes.sort((a, b) => Number(recorded.has(edgeKey(a.edge))) - Number(recorded.has(edgeKey(b.edge))));
+    for (const route of routes) {
+        const {edge, from, to, loop, direct, vertical, outer, row, lane, outSide, inSide} = route;
+        const sx = from.x + (outSide > 0 ? cardWidth : 0);
+        const tx = to.x + (inSide > 0 ? cardWidth : 0);
+        const sy = from.y + route.out.value;
+        const ty = to.y + route.in.value;
+        let path, x, y, rotation, anchor = 'middle';
+        let label = edge.outcome;
+        if (direct) {
+            path = `M${sx} ${sy} C${sx + outSide * gap / 3} ${sy} ${tx + inSide * gap / 3} ${ty} ${tx} ${ty}`;
+            x = (sx + tx) / 2;
+            y = (sy + ty) / 2 - 8;
+        } else {
+            const tracks = Math.max(2, Math.floor((gap - 24) / 12));
+            const offset = 12 + lane % tracks * 12;
+            const startX = sx + outSide * offset;
+            const endX = tx + inSide * (offset + 5);
+            if (edge.outcome === 'next iteration') {
+                const shortReturn = from.row === to.row;
+                const startTrack = from.column === 0 && !shortReturn ? sy : footerY - 10;
+                path = `M${sx} ${sy} H${startX} V${startTrack} H22 V${ty} H${tx}`;
+                x = shortReturn ? 30 : 15;
+                y = shortReturn ? startTrack + 18 : (startTrack + ty) / 2;
+                anchor = shortReturn ? 'start' : 'middle';
+                rotation = shortReturn ? 0 : -90;
+            } else if (vertical) {
+                const turnX = sx + outSide * (16 + route.out.value / 3);
+                path = `M${sx} ${sy} H${turnX} V${ty} H${tx}`;
+                x = turnX + 7;
+                y = to.row - from.row > 1 ? sy + 35
+                    : from.y < to.y ? Math.min(ty - 12, to.y - 14) : (sy + ty) / 2;
+                anchor = 'start';
+            } else if (outer) {
+                const outsideX = cardsRight + 52 + lane * 18;
+                const leaveY = from.x + cardWidth === cardsRight ? sy : rowY[from.row] + cardHeight + 18;
+                const arriveY = to.x + cardWidth === cardsRight ? ty : rowY[to.row] - 16;
+                path = `M${sx} ${sy} H${startX} V${leaveY} H${outsideX} V${arriveY} H${endX} V${ty} H${tx}`;
+                x = cardsRight;
+                y = leaveY - 7;
+                anchor = 'end';
+            } else {
+                const trackY = rowY[row + 1] == null ? footerY - 27 - lane * 24
+                    : rowY[row + 1] - 16 - lane * 24;
+                path = `M${sx} ${sy} H${startX} V${trackY} H${endX} V${ty} H${tx}`;
+                x = (startX + endX) / 2;
+                y = trackY - 7;
+                if (Math.abs(startX - endX) < 70) {
+                    x = startX + 7;
+                    y = to.row - from.row > 1 ? sy + 33 : trackY + 12;
+                    anchor = 'start';
+                }
+            }
+            if (loop) {
+                label += ' → ' + edge.to;
+                if (edge.outcome === 'next iteration' && data.maxIterations) label += ' · max ' + data.maxIterations;
+            }
+        }
+        draw(path, {seen: recorded.has(edgeKey(edge)), loop, label, x, y, anchor, rotation});
+    }
+
+    function place(element, x, y) {
+        element.style.left = x + 'px';
+        element.style.top = y + 'px';
+        graph.append(element);
+    }
+    function marker(text, x, y, seen) {
+        const badge = document.createElement('span');
+        badge.className = 'graph-endpoint' + (seen ? ' reached' : '');
+        badge.textContent = text;
+        place(badge, x, y);
+    }
+    const entry = positions.get(nodes[0].id);
+    const startX = entry.x + cardWidth / 2;
+    marker('▶  Start', startX, 14, records.some(item => item.step === nodes[0].id));
+    draw(`M${startX} 42 V${entry.y}`, {seen: records.some(item => item.step === nodes[0].id)});
+    const finish = positions.get('finish');
+    const completed = terminal?.from === 'finish' && terminal?.to === 'end';
+    if (finish) {
+        const endX = finish.x + cardWidth / 2;
+        const endY = finish.y + cardHeight + 28;
+        marker('◎  End', endX, endY, completed);
+        draw(`M${endX} ${finish.y + cardHeight} V${endY}`, {seen: completed});
+    }
     const items = el('accessible-steps');
     items.replaceChildren();
-    for (const node of columns) {
+    for (const node of nodes) {
         const button = document.createElement('button');
-        button.className = 'node';
+        button.className = 'node diagram-node';
         button.dataset.step = node.id;
-        button.style.left = positions.get(node.id) + 'px';
-        button.style.top = top + 'px';
+        button.title = node.id;
+        button.style.width = cardWidth + 'px';
+        button.style.height = cardHeight + 'px';
         button.setAttribute('aria-pressed', node.id === step);
+        const visited = records.some(item => item.step === node.id);
+        const running = current && run.inflight?.step === node.id;
+        const stopped = terminal?.from === node.id && !completed;
+        const waiting = current && run.status === 'suspended' && !terminal && run.step === node.id;
+        button.classList.toggle('visited', visited);
+        button.classList.toggle('running', running);
+        button.classList.toggle('attention-node', stopped || waiting);
+        const face = document.createElement('span');
+        face.className = 'node-face';
         const kind = document.createElement('small');
-        kind.textContent = node.type;
+        const state = running ? 'Running' : stopped ? terminal.outcome : waiting ? 'Paused' : '';
+        kind.textContent = [node.type, state].filter(Boolean).join(' · ');
         const name = document.createElement('strong');
         name.textContent = node.id;
-        button.append(kind, name);
+        face.append(kind, name);
+        button.append(face);
         button.onclick = () => selectStep(node.id);
-        graph.append(button);
+        const position = positions.get(node.id);
+        place(button, position.x, position.y);
         const item = document.createElement('li');
         const link = document.createElement('button');
         link.textContent = node.id;
@@ -234,11 +410,62 @@ function renderGraph(records) {
         item.append(link);
         for (const edge of edges.filter(edge => edge.from === node.id)) {
             const description = document.createElement('div');
-            description.textContent = edge.outcome + ' → ' + edge.to;
+            const seen = recorded.has(edgeKey(edge));
+            description.textContent = edge.outcome + ' → ' + edge.to + (seen ? ' (recorded)' : '');
             item.append(description);
         }
         items.append(item);
         if (focused === node.id) button.focus({preventScroll: true});
+    }
+    if (terminalEdges.length) {
+        const panel = document.createElement('section');
+        panel.className = 'graph-terminals';
+        panel.style.width = cardsRight - layout.left + 'px';
+        const title = document.createElement('strong');
+        title.textContent = terminal && !completed
+            ? (terminal.to === 'suspend' ? '■  Suspended' : '■  Failed') + ' · ' + terminal.from + ' returned ' + terminal.outcome
+            : 'Terminal destinations';
+        title.classList.toggle('terminal-stop', Boolean(terminal && !completed));
+        const incoming = document.createElement('div');
+        incoming.className = 'graph-incoming';
+        panel.append(title, incoming);
+        place(panel, layout.left, footerY);
+        const perSource = new Map();
+        for (const edge of terminalEdges) {
+            const {x, y} = positions.get(edge.from);
+            const index = perSource.get(edge.from) ?? 0;
+            perSource.set(edge.from, index + 1);
+            const seen = recorded.has(edgeKey(edge));
+            const name = edge.to === 'suspend' ? 'Suspend' : edge.to === 'failed' ? 'Failed' : edge.to;
+            const local = document.createElement('button');
+            const remote = document.createElement('button');
+            local.className = 'terminal-connector' + (seen ? ' terminal-stop' : '');
+            remote.className = 'terminal-reference' + (seen ? ' terminal-stop' : '');
+            local.textContent = edge.outcome + ' → ' + name;
+            remote.textContent = edge.from + ' · ' + edge.outcome + ' → ' + name;
+            local.title = remote.textContent;
+            remote.title = remote.textContent;
+            const addMatching = active => {
+                local.classList.toggle('matching', active);
+                remote.classList.toggle('matching', active);
+            };
+            for (const button of [local, remote]) {
+                button.onpointerenter = button.onfocus = () => addMatching(true);
+                button.onpointerleave = button.onblur = () => addMatching(local.matches(':hover, :focus') ||
+                    remote.matches(':hover, :focus'));
+            }
+            local.onclick = () => remote.focus({preventScroll: true});
+            remote.onclick = () => local.focus({preventScroll: true});
+            local.style.width = cardWidth + 'px';
+            const chipY = y + cardHeight + 13 + index * 25;
+            const portX = x + cardWidth / 2 - index * 17;
+            const laneX = x - 10 - index * 9;
+            const d = index ? `M${portX} ${y + cardHeight} v6 H${laneX} V${chipY + 12} H${x}`
+                : `M${portX} ${y + cardHeight} V${chipY}`;
+            draw(d, {seen, stop: seen});
+            place(local, x, chipY);
+            incoming.append(remote);
+        }
     }
     if (changed) fitBoard();
     else applyCamera();
@@ -292,7 +519,7 @@ function render() {
     el('cost').textContent = attempt?.cost_usd == null ? 'Unavailable' : '$' + attempt.cost_usd.toFixed(4);
     el('view-logs').disabled = sequence == null;
     renderTimeline(records);
-    const graphRevision = JSON.stringify([runId, run?.graph, iteration, step, records.map(item => [item.sequence, item.outcome])]);
+    const graphRevision = JSON.stringify([runId, run?.graph, run?.terminalEdge, run?.status, run?.step, iteration, step, records.map(item => [item.sequence, item.outcome])]);
     if (board.dataset.revision !== graphRevision) {
         renderGraph(records);
         board.dataset.revision = graphRevision;

@@ -612,3 +612,174 @@ label {
     color:var(--text);
     border-color:var(--line);
 }
+
+/* The stationary button owns hover and focus while its face moves. */
+.graph {
+    --edge:#8293a6;
+    --selection:#8abaff;
+}
+
+body.light .graph {
+    --edge:#596d82;
+    --selection:#225da8;
+}
+
+.diagram-node,
+.diagram-node[aria-pressed=true] {
+    border:0;
+    padding:0;
+    overflow:visible;
+    color:var(--text);
+    background:transparent;
+}
+
+.node-face {
+    position:absolute;
+    inset:0;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    padding:0 11px;
+    border:1px solid var(--edge);
+    border-radius:8px;
+    background:var(--surface);
+    pointer-events:none;
+    transition:transform 130ms ease;
+}
+
+.diagram-node:hover .node-face {
+    transform:translateY(-2px);
+}
+
+.diagram-node small,
+.diagram-node[aria-pressed=true] small {
+    color:var(--muted);
+    font-size:11px;
+    letter-spacing:.04em;
+}
+
+.diagram-node strong {
+    font-size:17px;
+    white-space:nowrap;
+}
+
+.diagram-node.visited .node-face,
+.diagram-node.running .node-face {
+    border-color:var(--mint);
+}
+
+.diagram-node.attention-node small {
+    color:var(--amber);
+}
+
+.diagram-node[aria-pressed=true] .node-face {
+    outline:2px solid var(--selection);
+    outline-offset:2px;
+}
+
+.graph .edges .edge-line {
+    stroke:var(--edge);
+    stroke-width:1.5;
+}
+
+.graph .edges .recorded .edge-line {
+    stroke:var(--mint);
+    stroke-width:2.5;
+}
+
+.graph .edges .stop .edge-line {
+    stroke:var(--amber);
+    stroke-width:2.5;
+}
+
+.graph .edges .edge-gap {
+    stroke:var(--canvas);
+    stroke-width:7;
+    stroke-dasharray:none;
+}
+
+.graph .edges text {
+    fill:var(--text);
+    font-size:15.5px;
+    stroke-width:6;
+}
+
+.graph-endpoint,
+.graph-terminals,
+.terminal-connector {
+    position:absolute;
+}
+
+.graph-endpoint {
+    transform:translateX(-50%);
+    border:1px solid var(--edge);
+    border-radius:100px;
+    background:var(--surface);
+    padding:4px 12px;
+    font-size:13px;
+    font-weight:650;
+}
+
+.graph-endpoint.reached {
+    border-color:var(--mint);
+    color:var(--mint);
+}
+
+.graph-terminals {
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:9px;
+    padding:8px 10px;
+    font-size:15px;
+}
+
+.graph-incoming {
+    display:grid;
+    grid-template-columns:repeat(3, minmax(0, 1fr));
+    gap:3px 8px;
+    margin-top:4px;
+}
+
+.terminal-connector,
+.terminal-reference {
+    font-size:13px;
+    line-height:16px;
+    height:24px;
+    text-align:left;
+    padding:2px 7px;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+}
+
+.terminal-stop {
+    color:var(--amber);
+}
+
+:is(.terminal-connector,.terminal-reference).terminal-stop {
+    background:var(--warning);
+    border-color:var(--amber);
+}
+
+:is(.terminal-connector,.terminal-reference).matching {
+    outline:2px solid var(--selection);
+    outline-offset:1px;
+}
+
+@media (prefers-reduced-motion:reduce) {
+    .diagram-node .node-face,
+    .diagram-node:hover .node-face {
+        transition:none;
+        transform:none;
+    }
+}
+
+.canvas {
+    min-height:clamp(460px, 61vh, 760px);
+}
+
+@media (max-width:620px) {
+    .canvas {
+        min-height:clamp(360px, 58vh, 550px);
+    }
+}
