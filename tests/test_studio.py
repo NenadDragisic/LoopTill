@@ -7,6 +7,42 @@ from looptill.studio import CHUNK, RunStore, handler_for
 
 
 class StudioTests(unittest.TestCase):
+    def test_terminal_route_requires_checkpoint_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = root / 'demo'
+            run.mkdir()
+            state = {
+                'status': 'suspended', 'iteration': 1, 'step': 'fix',
+                'reason': 'configured transition after fix: blocked',
+                'config': {'steps': [{'id': 'fix', 'type': 'command',
+                                      'on': {'blocked': 'suspend', 'failure': 'failed'}}],
+                           'finish': {'type': 'condition'}},
+                'history': [{'sequence': 4, 'iteration': 1, 'step': 'fix', 'outcome': 'blocked'}],
+            }
+            store = RunStore(root)
+
+            def terminal(**overrides):
+                (run / 'state.json').write_text(json.dumps({**state, **overrides}))
+                return store.detail('demo')['terminalEdge']
+
+            self.assertEqual(terminal(), {'from': 'fix', 'outcome': 'blocked', 'to': 'suspend'})
+            self.assertIsNone(terminal(reason='approval required'))
+            self.assertIsNone(terminal(reason='agent budget reached or telemetry missing; inspect completed result',
+                                       pending_result={'step': 'fix', 'sequence': 4}))
+            self.assertIsNone(terminal(pending_result={'step': 'fix', 'sequence': 4}))
+            self.assertIsNone(terminal(reason=None))
+            self.assertIsNone(terminal(history=[]))
+            self.assertIsNone(terminal(iteration=2))
+            self.assertIsNone(terminal(step='approval'))
+            self.assertIsNone(terminal(status='failed'))
+            self.assertEqual(terminal(status='failed', reason='configured transition after fix: failure',
+                                      history=[{'sequence': 4, 'iteration': 1, 'step': 'fix', 'outcome': 'failure'}]),
+                             {'from': 'fix', 'outcome': 'failure', 'to': 'failed'})
+            self.assertEqual(terminal(status='completed', step='finish', reason='finish condition satisfied',
+                                      history=[{'sequence': 5, 'iteration': 1, 'step': 'finish', 'outcome': 'true'}]),
+                             {'from': 'finish', 'outcome': 'true', 'to': 'end'})
+
     def test_run_evidence_and_bounded_reads(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
