@@ -96,6 +96,7 @@ def run(folder,*,approve=False,retry_uncertain=False,executor=run_step,extension
                 s['inflight']={'step':sid,'kind':kind,'started':time.time(),'sequence':s['steps']}; s['elapsed']=elapsed(); save(folder,s)
                 print(f"[{s['iteration']}.{s['steps']}] {sid}",flush=True)
                 event(folder,'step_started',step=sid,iteration=s['iteration'],sequence=s['steps'])
+                step_started=time.monotonic()
                 if kind=='approval': r={'outcome':'approved'}; approve=False
                 else:
                     s['remaining_cost']=max(0,limits['max_estimated_cost_usd']-s['cost_usd']) if 'max_estimated_cost_usd' in limits else None
@@ -105,7 +106,8 @@ def run(folder,*,approve=False,retry_uncertain=False,executor=run_step,extension
                     record_usage(s,r)
                     s['tokens']+=r.get('tokens',0); s['cost_usd']+=r.get('cost_usd',0)
                     s['unknown_usage']+=int('tokens' not in r); s['unknown_cost']+=int('cost_usd' not in r)
-                s['results'][sid]=r; s['history'].append({'iteration':s['iteration'],'step':sid,'sequence':s['steps'],'outcome':r['outcome'],'tokens':r.get('tokens'),'cost_usd':r.get('cost_usd'),'usage':r.get('usage'),'model_turns':r.get('model_turns'),'tool_calls':r.get('tool_calls')}); s['inflight']=None
+                duration=time.monotonic()-step_started
+                s['results'][sid]=r; s['history'].append({'iteration':s['iteration'],'step':sid,'sequence':s['steps'],'outcome':r['outcome'],'tokens':r.get('tokens'),'cost_usd':r.get('cost_usd'),'usage':r.get('usage'),'model_turns':r.get('model_turns'),'tool_calls':r.get('tool_calls'),'duration':duration,'exit_code':r.get('exit_code')}); s['inflight']=None
                 out=r['outcome']; s['elapsed']=elapsed()
                 event(folder,'step_finished',step=sid,sequence=s['steps'],outcome=out,usage=r.get('usage'),cost_usd=r.get('cost_usd'))
                 if out in ('timeout','stopped','error','budget','denied'):

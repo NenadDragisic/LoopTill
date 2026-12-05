@@ -9,6 +9,8 @@ from .runner import new,run,read,show
 def main(argv=None):
     p=argparse.ArgumentParser(prog='looptill'); p.add_argument('--project',default='.')
     sub=p.add_subparsers(dest='action',required=True)
+    studio = sub.add_parser('studio', help='open the read-only run monitor')
+    studio.add_argument('--port', type=int, default=8765, help='loopback port (0 chooses a free port)')
     for name in ('validate','run'):
         q=sub.add_parser(name); q.add_argument('workflow'); q.add_argument('--provider',choices=['claude','omp'],help='override workflow default; explicit agent providers win')
         if name=='run': q.add_argument('--trust-workflow',action='store_true',help='confirm local commands and prompts are trusted')
@@ -20,6 +22,11 @@ def main(argv=None):
     a=p.parse_args(argv); project=Path(a.project).resolve(); root=project/'.looptill'/'runs'
     try:
         if os.name!='posix': raise ConfigError('v0.1 requires POSIX (Linux/macOS/WSL)')
+        if a.action == 'studio':
+            from .studio import serve
+            if not 0 <= a.port <= 65535: raise ConfigError('invalid Studio port')
+            serve(project, a.port)
+            return 0
         if a.action in ('validate','run'):
             c=load(a.workflow,provider=a.provider)
             if a.action=='validate': print(json.dumps({'valid':True,'name':c['name'],'steps':[x['id'] for x in c['steps']],'limits':c['limits']},indent=2)); return 0

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LoopTill Studio Monitor</title>
+<link rel="stylesheet" href="/monitor.css">
+
+<header>
+ <div class="brand"><span class="logo" aria-hidden="true">⟳</span> LoopTill Studio</div>
+ <nav class="modes" aria-label="Studio views"><button data-view="monitor" aria-pressed="true">Monitor</button><button data-view="designer" aria-pressed="false">Designer</button></nav>
+ <div class="utilities"><span class="badge">Local · Read-only</span><button id="theme">Light theme</button></div>
+</header>
+<div id="monitor"><main>
+ <aside class="rail">
+  <h2 class="eyebrow">Run history</h2>
+  <input id="search" aria-label="Search runs" placeholder="Search runs…">
+  <div class="filters"><button data-filter="all" aria-pressed="true">All runs</button><button data-filter="attention" aria-pressed="false">Needs you</button></div>
+  <div id="runs"></div><p id="connection" class="muted" role="status"></p>
+ </aside>
+ <section class="center" aria-label="Saved workflow">
+  <div class="runhead"><div><h1 id="title"></h1><p id="subtitle" class="muted"></p><label for="iteration-select">Iteration</label> <select id="iteration-select"></select></div><span class="status" id="status"></span></div>
+  <div class="canvas">
+   <div class="viewport" id="board" aria-label="Workflow board"><div id="graph"></div></div>
+   <div class="tools"><span class="badge" id="legend">Highlighted: recorded route</span><div><button data-zoom="out" aria-label="Zoom out">−</button> <button data-zoom="fit" aria-label="Fit workflow to view">Fit</button> <button data-zoom="in" aria-label="Zoom in">+</button></div></div>
+  </div>
+ </section>
+ <aside class="inspector">
+  <h2 class="eyebrow">Step details</h2>
+  <h2 id="step"></h2><p class="kind" id="kind"></p><label for="attempt">Attempt</label> <select id="attempt"></select>
+  <dl><div><dt>Provider</dt><dd id="provider"></dd></div><div><dt>Outcome</dt><dd class="kind" id="outcome"></dd></div><div><dt>Duration</dt><dd id="duration"></dd></div><div><dt>Usage</dt><dd id="reported"></dd></div><div><dt>Exit code</dt><dd id="exit"></dd></div></dl>
+  <button id="view-logs">View step logs</button>
+ </aside>
+</main>
+<section class="drawer" aria-label="Run activity">
+ <div class="tabs"><button data-tab="timeline" aria-pressed="true">Timeline</button><button data-tab="logs" aria-pressed="false">Logs</button><button data-tab="usage" aria-pressed="false">Usage</button><small id="iteration"></small></div>
+ <div id="timeline"></div><details id="step-list"><summary>Steps and transitions</summary><ul id="accessible-steps"></ul></details>
+ <div id="logs" hidden><div class="log-controls"><button data-stream="stdout" aria-pressed="true">stdout</button> <button data-stream="stderr" aria-pressed="false">stderr</button> <button id="older-log">Earlier chunk</button> <button id="latest-log">Latest</button></div><p id="log-range" class="muted"></p><pre id="log" tabindex="0"></pre></div>
+ <div id="usage" hidden><dl><div><dt>Input</dt><dd id="input-usage"></dd></div><div><dt>Output</dt><dd id="output-usage"></dd></div><div><dt>Cache reads</dt><dd id="cache-usage"></dd></div><div><dt>Cache writes</dt><dd id="cache-write"></dd></div><div><dt>Estimated cost</dt><dd id="cost"></dd></div><div><dt>Model turns</dt><dd id="turns"></dd></div><div><dt>Tool calls</dt><dd id="calls"></dd></div></dl></div>
+</section>
+</div><section id="designer" class="designer" hidden><h1>Coming soon! :)</h1></section>
+<footer>LoopTill Studio Monitor</footer>
+<script src="/monitor.js" defer></script>
+</html>
